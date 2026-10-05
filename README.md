@@ -1,641 +1,136 @@
 # Gmail MCP Server
 
-Fetch-native MCP server for Gmail — search threads, read messages, manage drafts, and organize your inbox on Bun or Cloudflare Workers.
+This server is a remote [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server for Gmail. A model can use it to read, search, label and draft email, and to send drafts. The server runs on **Cloudflare Workers** and on **Bun**. It uses the [MCP server template](https://github.com/iceener/streamable-mcp-server-template) 2.1 and the official MCP TypeScript SDK 2.3.0.
 
-Author: [overment](https://x.com/_overment)
+The server URL is the deployed Worker's `MCP_PUBLIC_URL`, for example `https://gmail-mcp.<subdomain>.workers.dev/mcp`.
 
-> [!IMPORTANT]
-> This branch targets the **candidate** `2026-07-28` protocol using exact `@modelcontextprotocol/server@2.0.0-beta.5` and `@modelcontextprotocol/client@2.0.0-beta.5`. These packages are prereleases. Do not claim final `2026-07-28` conformance until the dated specification and stable packages are published and the final-delta validation passes.
+The server uses protocol version `2026-07-28`. It also accepts clients that use the 2025 protocol versions.
 
 > [!WARNING]
-> You connect this server to your MCP client at your own responsibility. Language models can make mistakes or perform unintended actions. Review tool outputs, verify writes in Gmail, and prefer small, incremental changes. Remote deployments still need TLS, rate limiting, audit logging, secret management, and compliance with Google OAuth policies.
-
-The same tool and OAuth product behavior is available in two runtimes:
-- **Bun** with the MCP resource server on `PORT` and OAuth proxy on `PORT + 1`
-- **Cloudflare Workers** with MCP, discovery, and OAuth proxy routes on one origin
-
-## Motivation
-
-Gmail's API is powerful but not LLM-friendly out of the box. This server focuses on:
-
-- Let LLMs understand inbox state in a **single action** (`inbox_overview`) instead of multiple queries
-- Provide **enriched search results** with subject, sender, date — not just thread IDs
-- Support **batch operations** (`modify_thread` handles up to 100 threads at once)
-- Map API responses into **human-readable feedback** useful for both LLM and user
-- Safer write flow: **drafts first, send explicitly**
-
-In short, it's not a direct mirror of Gmail's API — it's tailored so AI agents know exactly how to use it effectively.
-
-## Features
-
-- ✅ **Overview** — Get inbox stats + highlights (unread, starred, recent threads)
-- ✅ **Search** — Find threads with Gmail query syntax, enriched results
-- ✅ **Read** — Get full threads and messages with body content
-- ✅ **Labels** — Discover label IDs for filtering and organizing
-- ✅ **Modify** — Batch archive, star, mark read/unread (up to 100 threads)
-- ✅ **Drafts** — Create, update, and send drafts with reply threading
-- ✅ **OAuth 2.1** — CIMD + PKCE proxy with opaque MCP resource-token mapping
-- ✅ **Credential separation** — MCP bearer tokens are never sent to Gmail; provider refresh tokens stay in storage
-- ✅ **Dual Runtime** — Bun and Cloudflare Workers
-- ✅ **MCP v2 candidate** — Fetch-native `2026-07-28` with SDK stateless legacy fallback
-
-### Design Principles
-
-- **LLM-friendly**: Tools are simplified, not 1:1 Gmail API mirrors
-- **Discovery-first**: `inbox_overview` and `list_labels` help avoid guessing
-- **Batch-first**: `modify_thread` accepts arrays to minimize tool calls
-- **Safer writes**: Drafts first, send explicitly
-- **Clear feedback**: Summaries with structured content and next steps
-
----
-
-## Installation
-
-Prerequisites: [Bun](https://bun.sh/) 1.2+, a Google account, and a Gmail-enabled Google Cloud project. Cloudflare deployment also requires a Cloudflare account and Wrangler 4.
-
-### Ways to Run (Pick One)
-
-1. **Local + OAuth** (recommended)
-2. **Cloudflare Worker (wrangler dev)** — Local Worker testing
-3. **Cloudflare Worker (deploy)** — Remote production
-
----
-
-### 1. Local + OAuth (Recommended)
-
-1. Go to [Google Cloud Console](https://console.cloud.google.com)
-2. Create a project and enable the **Gmail API**
-3. Create **OAuth 2.0 Client ID** (Web application)
-4. Set redirect URIs:
-   ```
-   http://127.0.0.1:3001/oauth/callback
-   alice://oauth/callback
-   ```
-5. Copy Client ID and Secret
-
-```bash
-cd gmail-mcp
-bun install
-cp env.example .env
-```
-
-Edit `.env`:
-
-```env
-PORT=3000
-AUTH_ENABLED=true
-AUTH_STRATEGY=oauth
-
-PROVIDER_CLIENT_ID=your-client-id.apps.googleusercontent.com
-PROVIDER_CLIENT_SECRET=your-client-secret
-PROVIDER_ACCOUNTS_URL=https://accounts.google.com
-
-OAUTH_AUTHORIZATION_URL=https://accounts.google.com/o/oauth2/v2/auth
-OAUTH_TOKEN_URL=https://oauth2.googleapis.com/token
-OAUTH_REVOCATION_URL=https://oauth2.googleapis.com/revoke
-OAUTH_SCOPES=https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify
-
-OAUTH_REDIRECT_URI=alice://oauth/callback
-OAUTH_REDIRECT_ALLOWLIST=alice://oauth/callback,http://127.0.0.1:3001/oauth/callback
-OAUTH_EXTRA_AUTH_PARAMS=access_type=offline&prompt=consent
-```
-
-Run:
-
-```bash
-bun dev
-# MCP: http://127.0.0.1:3000/mcp
-# OAuth: http://127.0.0.1:3001
-```
-
-> **Tip:** The Authorization Server runs on PORT + 1.
-
----
-
-### 2. Cloudflare Worker (Local Dev)
-
-Create an ignored `.dev.vars` for local Worker secrets:
-
-```dotenv
-PROVIDER_CLIENT_ID=your-client-id.apps.googleusercontent.com
-PROVIDER_CLIENT_SECRET=your-client-secret
-RS_TOKENS_ENC_KEY=your-base64url-32-byte-key
-```
-
-Then run:
-
-```bash
-bun run dev:worker
-```
-
-Endpoint: `http://127.0.0.1:8787/mcp`
-
----
-
-### 3. Cloudflare Worker (Deploy)
-
-1. Create KV namespace:
-
-```bash
-bun x wrangler kv namespace create TOKENS
-```
-
-2. Replace the placeholder URLs, host allowlist, and KV namespace ID in `wrangler.jsonc`.
-
-3. Set secrets:
-
-```bash
-bun x wrangler secret put PROVIDER_CLIENT_ID
-bun x wrangler secret put PROVIDER_CLIENT_SECRET
-
-# Generate encryption key (32-byte base64url):
-openssl rand -base64 32 | tr -d '=' | tr '+/' '-_'
-bun x wrangler secret put RS_TOKENS_ENC_KEY
-```
-
-> **Note:** `RS_TOKENS_ENC_KEY` encrypts OAuth tokens stored in KV (AES-256-GCM).
-
-4. Update the redirect URI and allowlist in `wrangler.jsonc`.
-
-5. Add Workers URL to your Google OAuth app's redirect URIs
-
-6. Deploy:
-
-```bash
-bun x wrangler deploy
-```
-
-Endpoint: `https://<worker-name>.<account>.workers.dev/mcp`
-
----
-
-## Client Configuration
-
-**MCP Inspector (quick test):**
-
-```bash
-bunx @modelcontextprotocol/inspector
-# Connect to: http://localhost:3000/mcp
-```
-
-**Claude Desktop / Cursor:**
-
-```json
-{
-  "mcpServers": {
-    "gmail": {
-      "command": "bunx",
-      "args": ["mcp-remote", "http://127.0.0.1:3000/mcp", "--transport", "http-only"],
-      "env": { "NO_PROXY": "127.0.0.1,localhost" }
-    }
-  }
-}
-```
-
-For Cloudflare, replace URL with `https://<worker-name>.<account>.workers.dev/mcp`.
-
----
-
-## Token and request flow
-
-OAuth authorization state is product state, not an MCP transport session. It remains in `TokenStore` implementations while every MCP request receives a fresh SDK server.
-
-```mermaid
-sequenceDiagram
-  participant C as MCP client
-  participant AS as Gmail MCP OAuth proxy
-  participant G as Google OAuth
-  participant S as TokenStore (file/KV + memory)
-  participant R as /mcp resource server
-  participant API as Gmail API
-
-  C->>AS: GET /authorize (CIMD client_id, PKCE challenge)
-  AS->>S: Save short-lived authorization transaction
-  AS->>G: Redirect to Google authorization
-  G->>AS: GET /oauth/callback (provider code)
-  AS->>G: Exchange code for Google access + refresh tokens
-  AS->>S: Keep provider tokens in authorization transaction
-  AS->>C: Redirect with one-time proxy authorization code
-  C->>AS: POST /token (code + PKCE verifier)
-  AS->>S: Store opaque MCP access/refresh -> provider-token record
-  AS-->>C: Opaque MCP access + refresh tokens
-  C->>R: MCP request with opaque MCP bearer
-  R->>S: Validate record; refresh provider access if near expiry
-  S-->>R: Provider access token only
-  R->>API: Gmail request with provider access token
-  API-->>R: Gmail response
-  R-->>C: MCP tool result
-```
-
-Trust boundary rules:
-
-- The inbound MCP bearer is retained only as `AuthInfo.token` by the SDK auth boundary; tools cannot read or forward it. OAuth mode always requires a valid opaque RS record; the older permissive `AUTH_REQUIRE_RS` and `AUTH_ALLOW_DIRECT_BEARER` toggles were removed.
-- The current Gmail access token is exposed to tools only as `AuthInfo.extra.gmailAccessToken` through the project-specific context adapter.
-- Google refresh tokens never enter `AuthInfo`, tool context, MCP content, or structured output.
-- `/authorize`, `/oauth/callback`, `/token`, `/revoke`, `/register`, and discovery routes are dispatched before and outside MCP handling.
-- Modern requests and legacy fallback are stateless and never create `Mcp-Session-Id`.
-
----
+> You connect this server to your MCP client at your own risk. A model can make mistakes. Examine what the tools do, and examine changes in Gmail. The server can send email that is in a draft.
 
 ## Tools
 
-### `get_profile`
+| Tool | Function |
+|---|---|
+| `get_profile` | Shows the email address of the connected Gmail account. |
+| `inbox_overview` | Shows counts (unread, inbox, sent, starred, important) and the newest unread and starred threads for a period. The default period is 7 days. |
+| `list_labels` | Lists the labels with their IDs, types and counts. |
+| `modify_thread` | Adds and removes labels on up to 100 threads. Actions: archive, unarchive, markRead, markUnread, star, unstar, trash, untrash, spam, unspam. |
+| `search_threads` | Finds threads with a Gmail query or label IDs. The newest message sets the order. The result has the subject, the sender, the dates, the labels and a web link. |
+| `get_thread` | Shows a thread and its messages. The `format` argument controls the bodies. |
+| `get_message` | Shows one message. |
+| `create_draft` | Makes a draft. For a reply, give the `threadId`. |
+| `update_draft` | Replaces the message in a draft. |
+| `send_draft` | Sends a draft. It can replace the message first. |
 
-Get the connected Gmail account email. Call to confirm which account is active.
+The server writes to Gmail only through drafts and labels. It sends email only with `send_draft`.
 
-```ts
-// Input
-{}
+## Connect a client
 
-// Output
-{ email: "user@gmail.com" }
-```
+Use the server URL and the Streamable HTTP transport. The client signs you in with Google the first time.
 
-### `inbox_overview`
+| Client | Procedure |
+|---|---|
+| Claude | In **Settings → Connectors**, add a custom connector with the server URL. |
+| Claude Code | Run `claude mcp add --transport http gmail <server URL>`. |
+| MCP Inspector | Run `bun run inspector`. Select **Streamable HTTP**. Enter the server URL. |
 
-Get inbox stats + highlights for a time range. **Call this first** for a quick summary.
+Alice and Wonderlands use the same URL.
 
-```ts
-// Input
-{
-  days?: number;  // 1-365, default: 7
-}
+## Authentication
 
-// Output
-{
-  period: "last 7 days",
-  counts: { total, unread, inbox, sent, starred, important? },
-  highlights?: {
-    recentUnread: Array<{ id, subject?, from? }>,
-    starred: Array<{ id, subject?, from? }>
-  },
-  meta?: { nextSteps? }
-}
-```
+The server is its own OAuth authorization server, in front of Google's OAuth. MCP clients do not receive Google tokens.
 
-### `list_labels`
+1. The client registers at `/register` and signs the user in at `/authorize`. The client must use PKCE S256.
+2. The server sends the user to Google. Google asks for the three Gmail scopes.
+3. Google returns the user to the server's `/oauth/callback`. The server keeps the Google tokens, encrypted.
+4. The client gets a code, and exchanges the code at `/token` for an access token and a refresh token. These tokens are opaque and have meaning only for this server.
+5. On each MCP request, the server finds the Google token for the access token. If the Google token expires in less than one minute, the server refreshes it first. The tools use the Google token. They do not see the client's token.
 
-Discover label IDs and names. Use before filtering by labelIds.
+For the complete flow, the storage and the redirect rules, refer to [docs/oauth.md](docs/oauth.md).
 
-```ts
-// Input
-{}
+## Configuration
 
-// Output
-{
-  items: Array<{ id, name, type?, messagesTotal?, threadsTotal? }>,
-  meta?: { nextSteps?, relatedTools? }
-}
-```
+The deployment settings are in `wrangler.production.jsonc` (Workers; gitignored, with `wrangler.production.example.jsonc` as its shape) or `.env` (Bun). `.env.example` describes all variables.
 
-### `search_threads`
+| Variable | Production value | Function |
+|---|---|---|
+| `MCP_PUBLIC_URL` | `https://gmail-mcp.<subdomain>.workers.dev/mcp` | The public URL of the MCP endpoint. It is also the resource that tokens are issued for. |
+| `MCP_ALLOWED_HOSTS` | `gmail-mcp.<subdomain>.workers.dev` | The `Host` headers that the server accepts. |
+| `MCP_ALLOWED_ORIGIN_HOSTNAMES` | The server host, `claude.ai`, `claude.com`, and the hosts of the operator's own browser clients | The browser origins that the server accepts. |
+| `AUTH_MODE` | `oauth` | The server checks the tokens that it issued. |
+| `OAUTH_ISSUER_URL`, `OAUTH_AUTHORIZATION_URL`, `OAUTH_TOKEN_URL`, `OAUTH_REGISTRATION_URL` | This server's origin, `/authorize`, `/token` and `/register` | The authorization server that clients use. The server does not start if they name another server. |
+| `OAUTH_SCOPES` | The three Gmail scopes | The scopes that every MCP request must have. |
+| `PROXY_REDIRECT_ALLOWLIST` | Alice, Claude and Wonderlands callbacks | The client redirect URIs that the proxy accepts, in addition to native loopback URIs. |
+| `MCP_MAX_REQUEST_BYTES` | `1048576` | The largest MCP request body. |
+| `MCP_LEGACY_MODE` | `stateless` | The server also accepts 2025-era clients. |
 
-Search threads with Gmail query syntax. Returns enriched results.
+Secrets:
 
-```ts
-// Input
-{
-  query?: string;            // Gmail search: "from:alice newer_than:7d"
-  labelIds?: string[];
-  includeSpamTrash?: boolean;
-  limit?: number;            // 1-50, default: 25
-  cursor?: string;
-}
+| Secret | Function |
+|---|---|
+| `PROVIDER_CLIENT_ID` | The server's Google OAuth client ID. |
+| `PROVIDER_CLIENT_SECRET` | The server's Google OAuth client secret. |
+| `RS_TOKENS_ENC_KEY` | 32 random bytes, base64url. The key encrypts the stored tokens. If you change it, all users must sign in again. |
 
-// Output
-{
-  items: Array<{
-    id, subject?, from?, date?, snippet?,
-    messageCount?, isUnread?, webUrl?
-  }>,
-  pagination?: { hasMore, nextCursor?, itemsReturned, limit },
-  meta?: { nextSteps?, hints?, relatedTools? }
-}
-```
-
-### `get_thread`
-
-Get a full thread with all messages.
-
-```ts
-// Input
-{
-  threadId: string;
-  format?: "minimal" | "metadata" | "full" | "raw";
-  metadataHeaders?: string[];
-  maxBodyChars?: number;
-}
-
-// Output
-{
-  thread: { id, historyId?, messageCount, messages: [...], webUrl? },
-  meta?: { nextSteps?, relatedTools? }
-}
-```
-
-### `get_message`
-
-Fetch a single message with full content.
-
-```ts
-// Input
-{
-  messageId: string;
-  format?: "minimal" | "metadata" | "full" | "raw";
-  metadataHeaders?: string[];
-  maxBodyChars?: number;
-}
-
-// Output
-{
-  message: { id, threadId?, snippet?, headers?, body?, webUrl? },
-  meta?: { nextSteps?, relatedTools? }
-}
-```
-
-### `modify_thread`
-
-Batch add/remove labels on threads (up to 100). Supports convenience actions.
-
-```ts
-// Input
-{
-  threadIds: string[];        // 1-100 thread IDs
-  addLabelIds?: string[];
-  removeLabelIds?: string[];
-  actions?: {
-    archive?: boolean;        // Remove INBOX
-    unarchive?: boolean;      // Add INBOX
-    markRead?: boolean;       // Remove UNREAD
-    markUnread?: boolean;     // Add UNREAD
-    star?: boolean;           // Add STARRED
-    unstar?: boolean;         // Remove STARRED
-    trash?: boolean;
-    untrash?: boolean;
-  };
-}
-
-// Output
-{
-  results: Array<{ threadId, success, error? }>,
-  summary: { total, succeeded, failed },
-  applied: { addLabelIds?, removeLabelIds? },
-  meta?: { nextSteps?, relatedTools? }
-}
-```
-
-### `create_draft`
-
-Create a draft from structured fields or raw MIME.
-
-```ts
-// Input
-{
-  to?: string | string[];     // Required unless raw provided
-  cc?: string | string[];
-  bcc?: string | string[];
-  subject?: string;
-  text?: string;
-  html?: string;
-  threadId?: string;          // For replies
-  inReplyTo?: string;         // Message-ID for threading
-  raw?: string;               // base64url RFC 2822
-}
-
-// Output
-{
-  draft: { id, messageId?, threadId?, snippet? },
-  meta?: { nextSteps?, relatedTools? }
-}
-```
-
-### `update_draft`
-
-Replace a draft's content (Gmail drafts are immutable internally).
-
-```ts
-// Input
-{
-  draftId: string;
-  to?: string | string[];
-  cc?: string | string[];
-  bcc?: string | string[];
-  subject?: string;
-  text?: string;
-  html?: string;
-  threadId?: string;
-  raw?: string;
-}
-```
-
-### `send_draft`
-
-Send a draft. Optionally update it before sending.
-
-```ts
-// Input
-{
-  draftId: string;
-  to?: string | string[];     // Override before send
-  cc?: string | string[];
-  bcc?: string | string[];
-  subject?: string;
-  text?: string;
-  html?: string;
-  threadId?: string;
-  raw?: string;
-}
-
-// Output
-{
-  sent: { id, threadId?, labelIds?, snippet?, webUrl? },
-  meta?: { nextSteps?, relatedTools? }
-}
-```
-
----
-
-## Examples
-
-### 1. Get inbox summary
-
-```json
-{ "name": "inbox_overview", "arguments": { "days": 7 } }
-```
-
-**Response:**
-```
-Inbox (last 7 days): 42 unread, 156 inbox, 12 sent, 3 starred
-
-Recent unread:
-  Alice: Meeting tomorrow at 3pm
-  GitHub: PR merged in project-x
-
-Starred:
-  Boss: Q4 Planning document
-```
-
-### 2. Search for unread emails from a sender
-
-```json
-{
-  "name": "search_threads",
-  "arguments": {
-    "query": "from:alice@example.com is:unread newer_than:7d",
-    "limit": 10
-  }
-}
-```
-
-### 3. Read a thread
-
-```json
-{
-  "name": "get_thread",
-  "arguments": {
-    "threadId": "19be18067165251d",
-    "format": "full"
-  }
-}
-```
-
-### 4. Archive multiple threads
-
-```json
-{
-  "name": "modify_thread",
-  "arguments": {
-    "threadIds": ["19be18067165251d", "19be17f8a2c3b4d5"],
-    "actions": { "archive": true, "markRead": true }
-  }
-}
-```
-
-**Response:**
-```
-Modified 2/2 threads. -INBOX -UNREAD
-```
-
-### 5. Reply to a thread (draft first)
-
-```json
-{
-  "name": "create_draft",
-  "arguments": {
-    "threadId": "19be18067165251d",
-    "to": "alice@example.com",
-    "text": "Thanks, I'll be there!"
-  }
-}
-```
-
-```json
-{
-  "name": "send_draft",
-  "arguments": { "draftId": "r8651610029774" }
-}
-```
-
----
-
-## HTTP Endpoints
-
-| Endpoint | Method | Purpose |
-|----------|--------|---------|
-| `/mcp` | POST | MCP JSON-RPC 2.0 |
-| `/mcp` | GET / DELETE | `405` (MCP protocol sessions are not used) |
-| `/health` | GET | Health check |
-| `/.well-known/oauth-authorization-server` | GET | OAuth AS metadata |
-| `/.well-known/oauth-protected-resource/mcp` | GET | RFC 9728 OAuth protected-resource metadata |
-| `/.well-known/oauth-protected-resource` | GET | Backward-compatible OAuth RS metadata alias |
-| `/.well-known/oauth-authorization-server` | GET | OAuth authorization-server metadata |
-
-OAuth proxy (`PORT + 1` on Bun; same origin on Workers):
-- `GET /authorize` — Start OAuth flow
-- `GET /oauth/callback` — Provider callback
-- `POST /token` — Token exchange
-- `POST /revoke` — Revoke tokens
-
----
+The Google endpoints, the Gmail scopes and the offline-access parameters are constants in `src/services/google-oauth.ts`. For the setup at Google and at Cloudflare, refer to [docs/deploy.md](docs/deploy.md).
 
 ## Development
 
-```bash
-bun dev                     # Bun MCP + OAuth proxy
-bun run typecheck           # Bun and Worker TypeScript checks
-bun run test                # Protocol, OAuth, provider, and storage tests
-bun run lint                # Biome check
-bun run format:check        # Formatting check
-bun run build               # Bun bundle
-bun run build:worker        # Wrangler dry-run bundle
-bun run types:worker:check  # Generated binding type check
-bun start                   # Run Bun production entry
-```
+Requirements: [Bun](https://bun.sh) 1.4 or later, and Node.js 22.18 or later.
 
-For an actual local workerd protocol check, start `wrangler.test.jsonc` and run the official-client probe in another terminal:
+1. Install the dependencies:
 
-```bash
-bunx wrangler dev --config wrangler.test.jsonc --env-file wrangler.types.env
-bun run test:workerd-client
-```
+   ```sh
+   bun install
+   ```
 
----
+2. Copy `.env.example` to `.env`. Set `PROVIDER_CLIENT_ID`, `PROVIDER_CLIENT_SECRET` and `RS_TOKENS_ENC_KEY`. At Google, allow the redirect URI `http://127.0.0.1:3000/oauth/callback`.
+3. Start the server:
 
-## Architecture
+   ```sh
+   bun run dev
+   ```
+
+   The server URL is `http://127.0.0.1:3000/mcp`. To use the Cloudflare local runtime, run `bun run dev:worker` (port 8787). Put its secrets in `.dev.vars`.
+
+4. Before you commit, run the checks:
+
+   ```sh
+   bun run check
+   bun run test:smoke
+   ```
+
+`bun run check` does the type check, the lint check and the tests. `bun run test:smoke` starts the real server on Bun and on workerd. It signs in through a Google stand-in on loopback and calls the tools. No test uses the network.
+
+| Script | Function |
+|---|---|
+| `bun run dev` | Starts the server on Bun. |
+| `bun run dev:worker` | Starts the server in the Cloudflare local runtime. |
+| `bun run check` | Type check, lint check, tests, and the check of the generated Worker types. |
+| `bun run test:smoke` | Smoke tests on Bun and on workerd. |
+| `bun run deploy` | Deploys with the gitignored `wrangler.production.jsonc` (`wrangler deploy --config wrangler.production.jsonc`). |
+| `bun run types:worker` | Makes the Worker types again after a change to `wrangler.jsonc`. |
+
+## Project structure
 
 ```
 src/
-├── shared/
-│   ├── tools/
-│   │   └── gmail/           # Gmail tools shared by Bun and Workers
-│   │       ├── get-profile.ts
-│   │       ├── inbox-overview.ts
-│   │       ├── list-labels.ts
-│   │       ├── search-threads.ts
-│   │       ├── get-thread.ts
-│   │       ├── get-message.ts
-│   │       ├── modify-thread.ts
-│   │       ├── create-draft.ts
-│   │       ├── update-draft.ts
-│   │       └── send-draft.ts
-│   ├── oauth/               # OAuth flow (PKCE, discovery)
-│   └── storage/             # Token storage (file, KV, memory)
-├── core/                    # Fresh-server MCP v2 factory/runtime
-├── http/                    # Fetch-native security, auth gate, and routing
-├── services/
-│   └── gmail.ts             # Unchanged Gmail API client behavior
-├── schemas/                 # Complete Zod 4 input/output schemas
-├── index.ts                 # Bun dual-port entry
-└── worker.ts                # Workers entry
+  server.ts       Identity, Runtime, Deps, and the hooks that connect the OAuth proxy
+  settings.ts     The Google client, the encryption key, the redirect allowlist
+  tools/          One file for each tool; shared/ has schemas and helpers
+  services/       The Gmail API client, and google-oauth.ts: Google as the OAuth provider
+  oauth/          The OAuth proxy. It is the same for every provider (docs/oauth.md)
+  platform/       Template code. Do not change it
+  bun.ts          Entry point for Bun: file storage
+  worker.ts       Entry point for Workers: KV and the NativeOAuthAuthority Durable Object
+tests/            Tests for the tools, the proxy and the platform; fixtures from before 1.1.0
+scripts/          Smoke tests and the Google stand-in
 ```
 
----
-
-## Candidate status, storage compatibility, and rollback
-
-- Candidate baseline: protocol `2026-07-28`, server/client `2.0.0-beta.5`, Zod 4. This is not the final-release gate.
-- Pre-migration repository baseline: `48d4ca49f3dba5621bb739608bcb2e483f1c14d6`.
-- `FileTokenStore` remains version 1 and reads the existing plaintext or whole-file AES-256-GCM representation.
-- Worker KV keys and values are unchanged: `rs:access:*`, `rs:refresh:*`, `txn:*`, `code:*`, and `session:*`; optional AES-GCM wrapping is unchanged.
-- No migration rewrites, deletes, or invalidates provider refresh tokens or OAuth records; existing FileTokenStore expiry and provider-refresh behavior is preserved.
-- Roll back application code by redeploying the recorded baseline (or reverting the migration changes) without clearing `.data`, KV, MCP resource tokens, or Google refresh tokens. Both versions can read the same stored records.
-
-## Troubleshooting
-
-| Issue | Solution |
-|-------|----------|
-| "Unauthorized" | Complete OAuth flow again; refresh token may be revoked. |
-| "Invalid Credentials" | Ensure OAUTH_SCOPES match your Google app and user consent. |
-| "Insufficient Permission" | Add `gmail.modify` scope for `modify_thread`. |
-| "Rate Limit Exceeded" | Slow down requests; use smaller limits. |
-| "Thread not found" | Thread IDs expire; search again to get fresh IDs. |
-| Draft update fails | Drafts are immutable; updates replace the underlying message. |
-| OAuth does not start (Worker) | `curl -i -X POST https://<worker>/mcp` should return 401 with `WWW-Authenticate`. |
-| Empty search results | Check query syntax; use `list_labels` to verify label IDs. |
-| KV namespace error | Run `wrangler kv namespace create TOKENS` and update `wrangler.jsonc`. |
-
----
+For the template's concepts (the request path, `defineTool`, the error policy, the configuration checks), refer to the [template documentation](https://github.com/iceener/streamable-mcp-server-template#documentation).
 
 ## License
 
-MIT
+[MIT](LICENSE)

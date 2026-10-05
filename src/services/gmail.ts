@@ -1,21 +1,45 @@
+import type { Logger } from '../platform/logger';
+
 /**
- * Gmail API client.
+ * Gmail API client (https://developers.google.com/gmail/api/reference/rest). It acts with the
+ * user's Google access token, which the OAuth proxy resolved for this request; never with the
+ * client's own MCP token. Failures throw `Error('Gmail API error: <status> <text> - <message>
+ * (<reason>)')`; tools turn that message into hints for the model.
  */
+export const GMAIL_API_BASE = 'https://www.googleapis.com/gmail/v1';
 
-import type { ToolContext } from '../shared/tools/types.js';
-import { sharedLogger as logger } from '../shared/utils/logger.js';
-import type { GmailMessage } from '../utils/gmail.js';
+export interface GmailHeader {
+  name: string;
+  value: string;
+}
 
-const GMAIL_API_BASE = 'https://www.googleapis.com/gmail/v1';
+export interface GmailMessagePayload {
+  mimeType?: string;
+  headers?: GmailHeader[];
+  body?: { size?: number; data?: string; attachmentId?: string };
+  parts?: GmailMessagePayload[];
+}
 
-export type GmailProfile = {
+export interface GmailMessage {
+  id: string;
+  threadId?: string;
+  labelIds?: string[];
+  snippet?: string;
+  historyId?: string;
+  internalDate?: string;
+  sizeEstimate?: number;
+  payload?: GmailMessagePayload;
+  raw?: string;
+}
+
+export interface GmailProfile {
   emailAddress: string;
   messagesTotal?: number;
   threadsTotal?: number;
   historyId?: string;
-};
+}
 
-export type GmailLabel = {
+export interface GmailLabel {
   id: string;
   name: string;
   type?: string;
@@ -26,299 +50,193 @@ export type GmailLabel = {
   threadsTotal?: number;
   threadsUnread?: number;
   color?: { textColor?: string; backgroundColor?: string };
-};
+}
 
-export type GmailThreadListItem = {
-  id: string;
-  snippet?: string;
-  historyId?: string;
-};
-
-export type GmailThread = {
+export interface GmailThread {
   id: string;
   historyId?: string;
   messages?: GmailMessage[];
-};
-
-export interface ListThreadsParams {
-  userId?: string;
-  q?: string;
-  labelIds?: string[];
-  includeSpamTrash?: boolean;
-  maxResults?: number;
-  pageToken?: string;
 }
 
-export type GmailMessageListItem = {
+export interface ListParams {
+  q?: string | undefined;
+  labelIds?: string[] | undefined;
+  includeSpamTrash?: boolean | undefined;
+  maxResults?: number | undefined;
+  pageToken?: string | undefined;
+}
+
+export interface GetParams {
   id: string;
-  threadId: string;
-};
-
-export interface ListMessagesParams {
-  userId?: string;
-  q?: string;
-  labelIds?: string[];
-  includeSpamTrash?: boolean;
-  maxResults?: number;
-  pageToken?: string;
+  format?: 'minimal' | 'metadata' | 'full' | 'raw' | undefined;
+  metadataHeaders?: string[] | undefined;
 }
 
-export interface GetThreadParams {
-  userId?: string;
-  id: string;
-  format?: 'minimal' | 'metadata' | 'full' | 'raw';
-  metadataHeaders?: string[];
-}
-
-export interface GetMessageParams {
-  userId?: string;
-  id: string;
-  format?: 'minimal' | 'metadata' | 'full' | 'raw';
-  metadataHeaders?: string[];
-}
-
-export interface ModifyThreadParams {
-  userId?: string;
-  threadId: string;
-  addLabelIds?: string[];
-  removeLabelIds?: string[];
-}
-
-export interface CreateDraftParams {
-  userId?: string;
+export interface DraftParams {
   raw: string;
-  threadId?: string;
+  threadId?: string | undefined;
 }
 
-export interface UpdateDraftParams {
-  userId?: string;
-  draftId: string;
-  raw: string;
-  threadId?: string;
+export interface GmailClientOptions {
+  logger: Logger;
+  /** Injected in tests. Defaults to the runtime's `fetch`. */
+  fetch?: typeof fetch;
 }
 
-export interface SendDraftParams {
-  userId?: string;
-  draftId: string;
-  raw?: string;
-  threadId?: string;
+/** A client for one request: the user's access token and the call's cancellation signal. */
+export type GmailClientFactory = (accessToken: string, signal: AbortSignal) => GmailClient;
+
+export function createGmailClientFactory(options: GmailClientOptions): GmailClientFactory {
+  return (accessToken, signal) => new GmailClient(accessToken, signal, options);
 }
 
-export function getAccessToken(context?: ToolContext): string | undefined {
-  // This value is populated only after the MCP resource token has been validated
-  // and resolved through the project-specific AuthInfo.extra seam.
-  return context?.providerToken;
-}
+const USER = '/users/me';
 
 export class GmailClient {
-  private accessToken: string;
-  private signal?: AbortSignal;
+  constructor(
+    private readonly accessToken: string,
+    private readonly signal: AbortSignal | undefined,
+    private readonly options: GmailClientOptions,
+  ) {}
 
-  constructor(accessToken: string, signal?: AbortSignal) {
-    this.accessToken = accessToken;
-    this.signal = signal;
+  getProfile(): Promise<GmailProfile> {
+    return this.request(`${USER}/profile`);
   }
 
-  private async request<T>(path: string, options: RequestInit = {}): Promise<T> {
-    const url = `${GMAIL_API_BASE}${path}`;
-    const headers = {
-      Authorization: `Bearer ${this.accessToken}`,
-      'Content-Type': 'application/json',
-      ...options.headers,
-    };
-
-    try {
-      const response = await fetch(url, {
-        ...options,
-        headers,
-        signal: options.signal ?? this.signal,
-      });
-
-      if (!response.ok) {
-        let errorMessage = `Gmail API error: ${response.status} ${response.statusText}`;
-        try {
-          const errorData = (await response.json()) as {
-            error?: { message?: string; errors?: Array<{ reason?: string }> };
-          };
-          if (errorData.error?.message) {
-            errorMessage += ` - ${errorData.error.message}`;
-          }
-          const reason = errorData.error?.errors?.[0]?.reason;
-          if (reason) {
-            errorMessage += ` (${reason})`;
-          }
-        } catch {
-          // Ignore parse error
-        }
-        throw new Error(errorMessage);
-      }
-
-      if (response.status === 204) {
-        return {} as T;
-      }
-
-      return (await response.json()) as T;
-    } catch (error) {
-      logger.error('gmail-client', {
-        message: 'Request failed',
-        url,
-        error: (error as Error).message,
-      });
-      throw error;
-    }
+  listLabels(): Promise<{ labels: GmailLabel[] }> {
+    return this.request(`${USER}/labels`);
   }
 
-  async getProfile(userId = 'me'): Promise<GmailProfile> {
-    const path = `/users/${encodeURIComponent(userId)}/profile`;
-    return this.request(path);
-  }
-
-  async listLabels(userId = 'me'): Promise<{ labels: GmailLabel[] }> {
-    const path = `/users/${encodeURIComponent(userId)}/labels`;
-    return this.request(path);
-  }
-
-  async listThreads(params: ListThreadsParams): Promise<{
-    threads: GmailThreadListItem[];
+  listThreads(params: ListParams): Promise<{
+    threads?: Array<{ id: string; snippet?: string; historyId?: string }>;
     nextPageToken?: string;
     resultSizeEstimate?: number;
   }> {
-    const userId = params.userId ?? 'me';
-    const query = new URLSearchParams();
-    if (params.q) query.set('q', params.q);
-    if (params.includeSpamTrash !== undefined) {
-      query.set('includeSpamTrash', String(params.includeSpamTrash));
-    }
-    if (params.maxResults) query.set('maxResults', String(params.maxResults));
-    if (params.pageToken) query.set('pageToken', params.pageToken);
-    if (params.labelIds?.length) {
-      for (const labelId of params.labelIds) {
-        query.append('labelIds', labelId);
-      }
-    }
-
-    const path = `/users/${encodeURIComponent(userId)}/threads${query.toString() ? `?${query.toString()}` : ''}`;
-    return this.request(path);
+    return this.request(`${USER}/threads${listQuery(params)}`);
   }
 
-  /**
-   * List messages (sorted by internalDate descending - truly chronological).
-   * Use this to find the actual newest messages regardless of thread creation time.
-   */
-  async listMessages(params: ListMessagesParams): Promise<{
-    messages: GmailMessageListItem[];
+  /** Messages, newest first by `internalDate`: finds the newest message even in an old thread. */
+  listMessages(params: ListParams): Promise<{
+    messages?: Array<{ id: string; threadId: string }>;
     nextPageToken?: string;
     resultSizeEstimate?: number;
   }> {
-    const userId = params.userId ?? 'me';
-    const query = new URLSearchParams();
-    if (params.q) query.set('q', params.q);
-    if (params.includeSpamTrash !== undefined) {
-      query.set('includeSpamTrash', String(params.includeSpamTrash));
-    }
-    if (params.maxResults) query.set('maxResults', String(params.maxResults));
-    if (params.pageToken) query.set('pageToken', params.pageToken);
-    if (params.labelIds?.length) {
-      for (const labelId of params.labelIds) {
-        query.append('labelIds', labelId);
-      }
-    }
-
-    const path = `/users/${encodeURIComponent(userId)}/messages${query.toString() ? `?${query.toString()}` : ''}`;
-    return this.request(path);
+    return this.request(`${USER}/messages${listQuery(params)}`);
   }
 
-  async getThread(params: GetThreadParams): Promise<GmailThread> {
-    const userId = params.userId ?? 'me';
-    const query = new URLSearchParams();
-    if (params.format) query.set('format', params.format);
-    if (params.metadataHeaders?.length) {
-      for (const header of params.metadataHeaders) {
-        query.append('metadataHeaders', header);
-      }
-    }
-    const path = `/users/${encodeURIComponent(userId)}/threads/${encodeURIComponent(params.id)}${query.toString() ? `?${query.toString()}` : ''}`;
-    return this.request(path);
+  getThread(params: GetParams): Promise<GmailThread> {
+    return this.request(`${USER}/threads/${encodeURIComponent(params.id)}${getQuery(params)}`);
   }
 
-  async getMessage(params: GetMessageParams): Promise<GmailMessage> {
-    const userId = params.userId ?? 'me';
-    const query = new URLSearchParams();
-    if (params.format) query.set('format', params.format);
-    if (params.metadataHeaders?.length) {
-      for (const header of params.metadataHeaders) {
-        query.append('metadataHeaders', header);
-      }
-    }
-    const path = `/users/${encodeURIComponent(userId)}/messages/${encodeURIComponent(params.id)}${query.toString() ? `?${query.toString()}` : ''}`;
-    return this.request(path);
+  getMessage(params: GetParams): Promise<GmailMessage> {
+    return this.request(`${USER}/messages/${encodeURIComponent(params.id)}${getQuery(params)}`);
   }
 
-  async modifyThread(params: ModifyThreadParams): Promise<GmailThread> {
-    const userId = params.userId ?? 'me';
+  modifyThread(params: {
+    threadId: string;
+    addLabelIds?: string[];
+    removeLabelIds?: string[];
+  }): Promise<GmailThread> {
     const body: Record<string, unknown> = {};
     if (params.addLabelIds?.length) body.addLabelIds = params.addLabelIds;
     if (params.removeLabelIds?.length) body.removeLabelIds = params.removeLabelIds;
-    const path = `/users/${encodeURIComponent(userId)}/threads/${encodeURIComponent(params.threadId)}/modify`;
-    return this.request(path, {
+    return this.request(`${USER}/threads/${encodeURIComponent(params.threadId)}/modify`, {
       method: 'POST',
       body: JSON.stringify(body),
     });
   }
 
-  async createDraft(
-    params: CreateDraftParams,
-  ): Promise<{ id: string; message: GmailMessage }> {
-    const userId = params.userId ?? 'me';
-    const body: Record<string, unknown> = {
-      message: {
-        raw: params.raw,
-      },
-    };
-    if (params.threadId) {
-      (body.message as Record<string, unknown>).threadId = params.threadId;
-    }
-    return this.request(`/users/${encodeURIComponent(userId)}/drafts`, {
+  createDraft(params: DraftParams): Promise<{ id: string; message?: GmailMessage }> {
+    return this.request(`${USER}/drafts`, {
       method: 'POST',
-      body: JSON.stringify(body),
+      body: JSON.stringify({ message: draftMessage(params) }),
     });
   }
 
-  async updateDraft(
-    params: UpdateDraftParams,
-  ): Promise<{ id: string; message: GmailMessage }> {
-    const userId = params.userId ?? 'me';
-    const body: Record<string, unknown> = {
-      id: params.draftId,
-      message: {
-        raw: params.raw,
-      },
-    };
-    if (params.threadId) {
-      (body.message as Record<string, unknown>).threadId = params.threadId;
-    }
-    const path = `/users/${encodeURIComponent(userId)}/drafts/${encodeURIComponent(params.draftId)}`;
-    return this.request(path, {
+  updateDraft(
+    params: DraftParams & { draftId: string },
+  ): Promise<{ id: string; message?: GmailMessage }> {
+    return this.request(`${USER}/drafts/${encodeURIComponent(params.draftId)}`, {
       method: 'PUT',
-      body: JSON.stringify(body),
+      body: JSON.stringify({ id: params.draftId, message: draftMessage(params) }),
     });
   }
 
-  async sendDraft(params: SendDraftParams): Promise<GmailMessage> {
-    const userId = params.userId ?? 'me';
-    const body: Record<string, unknown> = {
-      id: params.draftId,
-    };
-    if (params.raw) {
-      body.message = { raw: params.raw };
-      if (params.threadId) {
-        (body.message as Record<string, unknown>).threadId = params.threadId;
-      }
-    }
-    const path = `/users/${encodeURIComponent(userId)}/drafts/send`;
-    return this.request(path, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
+  /** Send a draft, replacing its message first when `raw` is given. */
+  sendDraft(params: {
+    draftId: string;
+    raw?: string | undefined;
+    threadId?: string | undefined;
+  }): Promise<GmailMessage> {
+    const body: Record<string, unknown> = { id: params.draftId };
+    if (params.raw) body.message = draftMessage({ raw: params.raw, threadId: params.threadId });
+    return this.request(`${USER}/drafts/send`, { method: 'POST', body: JSON.stringify(body) });
   }
+
+  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const fetchImpl = this.options.fetch ?? fetch;
+    try {
+      const response = await fetchImpl(`${GMAIL_API_BASE}${path}`, {
+        ...init,
+        headers: {
+          Authorization: `Bearer ${this.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        ...(this.signal && { signal: this.signal }),
+      });
+      if (!response.ok) throw new Error(await describeFailure(response));
+      if (response.status === 204) return {} as T;
+      return (await response.json()) as T;
+    } catch (error) {
+      if (!this.signal?.aborted) {
+        // The path only: queries carry the user's search terms.
+        this.options.logger.warning('Gmail request failed', {
+          method: init.method ?? 'GET',
+          path: path.split('?')[0],
+          error,
+        });
+      }
+      throw error;
+    }
+  }
+}
+
+function listQuery(params: ListParams): string {
+  const query = new URLSearchParams();
+  if (params.q) query.set('q', params.q);
+  if (params.includeSpamTrash !== undefined) {
+    query.set('includeSpamTrash', String(params.includeSpamTrash));
+  }
+  if (params.maxResults) query.set('maxResults', String(params.maxResults));
+  if (params.pageToken) query.set('pageToken', params.pageToken);
+  for (const labelId of params.labelIds ?? []) query.append('labelIds', labelId);
+  const text = query.toString();
+  return text ? `?${text}` : '';
+}
+
+function getQuery(params: GetParams): string {
+  const query = new URLSearchParams();
+  if (params.format) query.set('format', params.format);
+  for (const header of params.metadataHeaders ?? []) query.append('metadataHeaders', header);
+  const text = query.toString();
+  return text ? `?${text}` : '';
+}
+
+function draftMessage(params: DraftParams): Record<string, string> {
+  return { raw: params.raw, ...(params.threadId && { threadId: params.threadId }) };
+}
+
+async function describeFailure(response: Response): Promise<string> {
+  let message = `Gmail API error: ${response.status} ${response.statusText}`;
+  try {
+    const data = (await response.json()) as {
+      error?: { message?: string; errors?: Array<{ reason?: string }> };
+    };
+    if (data.error?.message) message += ` - ${data.error.message}`;
+    const reason = data.error?.errors?.[0]?.reason;
+    if (reason) message += ` (${reason})`;
+  } catch {
+    // Not JSON: the status line is all there is.
+  }
+  return message;
 }

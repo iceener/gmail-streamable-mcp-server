@@ -1,0 +1,3551 @@
+{
+  "_note": "Recorded from the checkpoint (commit e69b69e) running as a dry-run production Worker bundle in local workerd with the deployed vars, through the official MCP client. resources/list, resources/templates/list and prompts/list are empty because the server advertised neither capability; the client answers them locally. Host names are replaced with the stand-ins of wrangler.production.example.jsonc.",
+  "modern": {
+    "serverInfo": {
+      "name": "gmail-mcp",
+      "title": "Gmail",
+      "version": "1.0.0",
+      "description": "Search, read, draft, send, and organize Gmail messages."
+    },
+    "capabilities": {
+      "logging": {},
+      "tools": {
+        "listChanged": true
+      }
+    },
+    "instructions": null,
+    "tools/list": {
+      "ttlMs": 60000,
+      "cacheScope": "private",
+      "tools": [
+        {
+          "name": "get_profile",
+          "description": "Get the connected Gmail account email. Returns only the email address for identity confirmation.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "email": {
+                "type": "string",
+                "format": "email",
+                "pattern": "^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+                "description": "The connected Gmail account email."
+              }
+            },
+            "required": ["email"],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true
+          }
+        },
+        {
+          "name": "inbox_overview",
+          "description": "Get inbox stats + highlights for a time range (default: 7 days). Returns counts (unread, inbox, sent, starred, important) plus previews of recent unread and starred threads.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "days": {
+                "description": "Number of days to look back. Default: 7.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 365
+              }
+            },
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "account": {
+                "type": "string",
+                "format": "email",
+                "pattern": "^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+                "description": "Connected Gmail account."
+              },
+              "period": {
+                "type": "string",
+                "description": "Time period covered (e.g., \"last 7 days\")."
+              },
+              "counts": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "number",
+                    "description": "All threads in the period."
+                  },
+                  "unread": {
+                    "type": "number",
+                    "description": "Unread threads in the period."
+                  },
+                  "inbox": {
+                    "type": "number",
+                    "description": "Inbox threads in the period."
+                  },
+                  "sent": {
+                    "type": "number",
+                    "description": "Sent threads in the period."
+                  },
+                  "starred": {
+                    "type": "number",
+                    "description": "Starred threads in the period."
+                  },
+                  "important": {
+                    "description": "Important threads in the period.",
+                    "type": "number"
+                  }
+                },
+                "required": ["total", "unread", "inbox", "sent", "starred"],
+                "additionalProperties": false
+              },
+              "highlights": {
+                "type": "object",
+                "properties": {
+                  "recentUnread": {
+                    "description": "Most recent unread threads.",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "threadId": {
+                          "type": "string",
+                          "description": "Thread ID for replies/actions."
+                        },
+                        "subject": {
+                          "type": "string"
+                        },
+                        "from": {
+                          "description": "Sender display name.",
+                          "type": "string"
+                        },
+                        "email": {
+                          "description": "Sender email address for replies.",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["threadId"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "starred": {
+                    "description": "Starred threads in period.",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "threadId": {
+                          "type": "string",
+                          "description": "Thread ID for replies/actions."
+                        },
+                        "subject": {
+                          "type": "string"
+                        },
+                        "from": {
+                          "description": "Sender display name.",
+                          "type": "string"
+                        },
+                        "email": {
+                          "description": "Sender email address for replies.",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["threadId"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["account", "period", "counts"],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true
+          }
+        },
+        {
+          "name": "list_labels",
+          "description": "List Gmail labels with ids, names, types, and counts. Use label ids with search_threads and other filters.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Label id used in search filters."
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "Human-readable label name."
+                    },
+                    "type": {
+                      "description": "Label type (system or user).",
+                      "type": "string"
+                    },
+                    "messageListVisibility": {
+                      "type": "string"
+                    },
+                    "labelListVisibility": {
+                      "type": "string"
+                    },
+                    "messagesTotal": {
+                      "description": "Total messages with this label.",
+                      "type": "number"
+                    },
+                    "messagesUnread": {
+                      "description": "Unread messages with this label.",
+                      "type": "number"
+                    },
+                    "threadsTotal": {
+                      "description": "Total threads with this label.",
+                      "type": "number"
+                    },
+                    "threadsUnread": {
+                      "description": "Unread threads with this label.",
+                      "type": "number"
+                    },
+                    "color": {
+                      "type": "object",
+                      "properties": {
+                        "textColor": {
+                          "type": "string"
+                        },
+                        "backgroundColor": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["id", "name"],
+                  "additionalProperties": false
+                }
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "description": "Actionable follow-ups based on the current result.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "hints": {
+                    "description": "Helpful tips to refine queries or recover from errors.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "relatedTools": {
+                    "description": "Tool names that commonly follow this call.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["items"],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false
+          }
+        },
+        {
+          "name": "modify_thread",
+          "description": "Batch add/remove labels on threads (up to 100). Actions: archive, star, markRead, trash, or raw label IDs.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "threadIds": {
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Thread IDs to modify (batch supported, max 100)."
+              },
+              "addLabelIds": {
+                "description": "Label IDs to add.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "removeLabelIds": {
+                "description": "Label IDs to remove.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "actions": {
+                "description": "Convenience actions for common labels.",
+                "type": "object",
+                "properties": {
+                  "archive": {
+                    "description": "Remove INBOX label (archive).",
+                    "type": "boolean"
+                  },
+                  "unarchive": {
+                    "description": "Add INBOX label (move to inbox).",
+                    "type": "boolean"
+                  },
+                  "markRead": {
+                    "description": "Remove UNREAD label.",
+                    "type": "boolean"
+                  },
+                  "markUnread": {
+                    "description": "Add UNREAD label.",
+                    "type": "boolean"
+                  },
+                  "star": {
+                    "description": "Add STARRED label.",
+                    "type": "boolean"
+                  },
+                  "unstar": {
+                    "description": "Remove STARRED label.",
+                    "type": "boolean"
+                  },
+                  "trash": {
+                    "description": "Add TRASH label.",
+                    "type": "boolean"
+                  },
+                  "untrash": {
+                    "description": "Remove TRASH label.",
+                    "type": "boolean"
+                  },
+                  "spam": {
+                    "description": "Add SPAM label.",
+                    "type": "boolean"
+                  },
+                  "unspam": {
+                    "description": "Remove SPAM label.",
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["threadIds"],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "threadId": {
+                      "type": "string",
+                      "description": "Gmail thread id."
+                    },
+                    "success": {
+                      "type": "boolean",
+                      "description": "Whether the modification succeeded."
+                    },
+                    "error": {
+                      "description": "Error message if failed.",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["threadId", "success"],
+                  "additionalProperties": false
+                },
+                "description": "Results for each thread."
+              },
+              "summary": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "number",
+                    "description": "Total threads processed."
+                  },
+                  "succeeded": {
+                    "type": "number",
+                    "description": "Threads successfully modified."
+                  },
+                  "failed": {
+                    "type": "number",
+                    "description": "Threads that failed."
+                  }
+                },
+                "required": ["total", "succeeded", "failed"],
+                "additionalProperties": false
+              },
+              "applied": {
+                "type": "object",
+                "properties": {
+                  "addLabelIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "removeLabelIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "description": "Actionable follow-ups based on the current result.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "hints": {
+                    "description": "Helpful tips to refine queries or recover from errors.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "relatedTools": {
+                    "description": "Tool names that commonly follow this call.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["results", "summary", "applied"],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": true
+          }
+        },
+        {
+          "name": "search_threads",
+          "description": "Search threads by Gmail query and/or labelIds. Results ordered by newest MESSAGE (not thread creation). For latest email: use limit=1 with no query. Returns subject, sender, Date header, internalDate, labelIds + label names, message count, unread status, and web links. Use get_thread to read full message bodies.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "query": {
+                "description": "Gmail search query. Omit for newest threads (no filtering). Examples: \"from:alice\", \"is:unread\", \"newer_than:7d\".",
+                "type": "string"
+              },
+              "labelIds": {
+                "description": "Filter threads by label IDs (from list_labels).",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "includeSpamTrash": {
+                "description": "Include SPAM and TRASH in results. Default: false.",
+                "type": "boolean"
+              },
+              "limit": {
+                "description": "Max results (1-50). Default: 25. Use limit=1 with no query for single latest email.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              },
+              "cursor": {
+                "description": "Pagination cursor from previous response (nextPageToken).",
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "description": "Gmail search query string.",
+                    "type": "string"
+                  },
+                  "labelIds": {
+                    "description": "Label ids used as filters.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "includeSpamTrash": {
+                    "description": "Whether spam/trash are included.",
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "description": "Max results per page.",
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Gmail thread id (use as threadId for replies)."
+                    },
+                    "subject": {
+                      "description": "Email subject line.",
+                      "type": "string"
+                    },
+                    "from": {
+                      "description": "Sender display name.",
+                      "type": "string"
+                    },
+                    "email": {
+                      "description": "Sender email address (use for replies).",
+                      "type": "string"
+                    },
+                    "date": {
+                      "description": "Date of the most recent message.",
+                      "type": "string"
+                    },
+                    "internalDate": {
+                      "description": "Gmail internal date (ms since epoch) of the most recent message.",
+                      "type": "string"
+                    },
+                    "snippet": {
+                      "description": "Short preview snippet.",
+                      "type": "string"
+                    },
+                    "messageCount": {
+                      "description": "Number of messages in thread.",
+                      "type": "number"
+                    },
+                    "isUnread": {
+                      "description": "Whether the thread has unread messages.",
+                      "type": "boolean"
+                    },
+                    "labelIds": {
+                      "description": "Union of label ids across messages in the thread.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "labelNames": {
+                      "description": "Resolved label names for labelIds.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "webUrl": {
+                      "description": "Gmail web link for this thread.",
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
+                  "required": ["id"],
+                  "additionalProperties": false
+                }
+              },
+              "pagination": {
+                "type": "object",
+                "properties": {
+                  "hasMore": {
+                    "type": "boolean",
+                    "description": "True when another page is available."
+                  },
+                  "nextCursor": {
+                    "description": "Pass to cursor for the next page.",
+                    "type": "string"
+                  },
+                  "itemsReturned": {
+                    "type": "number",
+                    "description": "Number of items returned in this page."
+                  },
+                  "limit": {
+                    "type": "number",
+                    "description": "Max items requested per page."
+                  }
+                },
+                "required": ["hasMore", "itemsReturned", "limit"],
+                "additionalProperties": false
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "description": "Actionable follow-ups based on the current result.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "hints": {
+                    "description": "Helpful tips to refine queries or recover from errors.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "relatedTools": {
+                    "description": "Tool names that commonly follow this call.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["items"],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true
+          }
+        },
+        {
+          "name": "get_thread",
+          "description": "Fetch a thread by id with ordered messages and a thread web link. Use format to control bodies, and message ids for get_message.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "threadId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Thread ID to fetch."
+              },
+              "format": {
+                "type": "string",
+                "enum": ["minimal", "metadata", "full", "raw"],
+                "description": "Message format: minimal (ids + snippet), metadata (headers only), full (headers + body), raw (RFC 2822 base64url)."
+              },
+              "metadataHeaders": {
+                "description": "Specific headers to return (metadata format only).",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "maxBodyChars": {
+                "description": "Max characters to return for message bodies. Default: 20000.",
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 200000
+              }
+            },
+            "required": ["threadId"],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "thread": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Gmail thread id."
+                  },
+                  "historyId": {
+                    "type": "string"
+                  },
+                  "messageCount": {
+                    "type": "number",
+                    "description": "Number of messages in this thread."
+                  },
+                  "labelIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "webUrl": {
+                    "description": "Gmail web link for this thread.",
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "messages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "Gmail message id."
+                        },
+                        "threadId": {
+                          "description": "Gmail thread id.",
+                          "type": "string"
+                        },
+                        "historyId": {
+                          "type": "string"
+                        },
+                        "labelIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "snippet": {
+                          "description": "Short preview snippet.",
+                          "type": "string"
+                        },
+                        "internalDate": {
+                          "type": "string"
+                        },
+                        "sizeEstimate": {
+                          "type": "number"
+                        },
+                        "webUrl": {
+                          "description": "Gmail web link for this message/thread.",
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "headers": {
+                          "type": "object",
+                          "properties": {
+                            "subject": {
+                              "description": "Email subject line.",
+                              "type": "string"
+                            },
+                            "from": {
+                              "description": "From header.",
+                              "type": "string"
+                            },
+                            "to": {
+                              "description": "To header.",
+                              "type": "string"
+                            },
+                            "cc": {
+                              "description": "Cc header.",
+                              "type": "string"
+                            },
+                            "bcc": {
+                              "description": "Bcc header.",
+                              "type": "string"
+                            },
+                            "replyTo": {
+                              "description": "Reply-To header.",
+                              "type": "string"
+                            },
+                            "date": {
+                              "description": "Date header.",
+                              "type": "string"
+                            },
+                            "messageId": {
+                              "description": "Message-Id header value.",
+                              "type": "string"
+                            },
+                            "inReplyTo": {
+                              "description": "In-Reply-To header value.",
+                              "type": "string"
+                            },
+                            "references": {
+                              "description": "References header value.",
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "rawHeaders": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["name", "value"],
+                            "additionalProperties": false
+                          }
+                        },
+                        "body": {
+                          "type": "object",
+                          "properties": {
+                            "text": {
+                              "description": "Plain text body if requested.",
+                              "type": "string"
+                            },
+                            "html": {
+                              "description": "HTML body if requested.",
+                              "type": "string"
+                            },
+                            "raw": {
+                              "description": "Raw RFC 2822 message if requested.",
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": ["id"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["id", "messageCount", "messages"],
+                "additionalProperties": false
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "description": "Actionable follow-ups based on the current result.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "hints": {
+                    "description": "Helpful tips to refine queries or recover from errors.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "relatedTools": {
+                    "description": "Tool names that commonly follow this call.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["thread"],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true
+          }
+        },
+        {
+          "name": "get_message",
+          "description": "Fetch a single message by id. Use format to control headers/body and return a web link when available.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "messageId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Message ID to fetch."
+              },
+              "format": {
+                "type": "string",
+                "enum": ["minimal", "metadata", "full", "raw"],
+                "description": "Message format: minimal (ids + snippet), metadata (headers only), full (headers + body), raw (RFC 2822 base64url)."
+              },
+              "metadataHeaders": {
+                "description": "Specific headers to return (metadata format only).",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "maxBodyChars": {
+                "description": "Max characters to return for the message body. Default: 20000.",
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 200000
+              }
+            },
+            "required": ["messageId"],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Gmail message id."
+                  },
+                  "threadId": {
+                    "description": "Gmail thread id.",
+                    "type": "string"
+                  },
+                  "historyId": {
+                    "type": "string"
+                  },
+                  "labelIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "snippet": {
+                    "description": "Short preview snippet.",
+                    "type": "string"
+                  },
+                  "internalDate": {
+                    "type": "string"
+                  },
+                  "sizeEstimate": {
+                    "type": "number"
+                  },
+                  "webUrl": {
+                    "description": "Gmail web link for this message/thread.",
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "headers": {
+                    "type": "object",
+                    "properties": {
+                      "subject": {
+                        "description": "Email subject line.",
+                        "type": "string"
+                      },
+                      "from": {
+                        "description": "From header.",
+                        "type": "string"
+                      },
+                      "to": {
+                        "description": "To header.",
+                        "type": "string"
+                      },
+                      "cc": {
+                        "description": "Cc header.",
+                        "type": "string"
+                      },
+                      "bcc": {
+                        "description": "Bcc header.",
+                        "type": "string"
+                      },
+                      "replyTo": {
+                        "description": "Reply-To header.",
+                        "type": "string"
+                      },
+                      "date": {
+                        "description": "Date header.",
+                        "type": "string"
+                      },
+                      "messageId": {
+                        "description": "Message-Id header value.",
+                        "type": "string"
+                      },
+                      "inReplyTo": {
+                        "description": "In-Reply-To header value.",
+                        "type": "string"
+                      },
+                      "references": {
+                        "description": "References header value.",
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "rawHeaders": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["name", "value"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "body": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "description": "Plain text body if requested.",
+                        "type": "string"
+                      },
+                      "html": {
+                        "description": "HTML body if requested.",
+                        "type": "string"
+                      },
+                      "raw": {
+                        "description": "Raw RFC 2822 message if requested.",
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "description": "Actionable follow-ups based on the current result.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "hints": {
+                    "description": "Helpful tips to refine queries or recover from errors.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "relatedTools": {
+                    "description": "Tool names that commonly follow this call.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["message"],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true
+          }
+        },
+        {
+          "name": "create_draft",
+          "description": "Create a draft. For replies: ALWAYS include threadId (from search_threads) to keep draft in conversation. Use email addresses from search results, not guesses. Requires at least one recipient (to/cc/bcc).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "from": {
+                "description": "From address (optional).",
+                "type": "string",
+                "minLength": 1
+              },
+              "to": {
+                "description": "Primary recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "cc": {
+                "description": "Cc recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "bcc": {
+                "description": "Bcc recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "replyTo": {
+                "description": "Reply-To address(es).",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "subject": {
+                "description": "Email subject line.",
+                "type": "string"
+              },
+              "text": {
+                "description": "Plain text body.",
+                "type": "string"
+              },
+              "html": {
+                "description": "HTML body.",
+                "type": "string"
+              },
+              "inReplyTo": {
+                "description": "Message-ID of the email being replied to.",
+                "type": "string"
+              },
+              "references": {
+                "description": "List of Message-IDs for thread context.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "threadId": {
+                "description": "Gmail thread ID to attach the message to.",
+                "type": "string"
+              },
+              "raw": {
+                "description": "Raw RFC 2822 message encoded as base64url.",
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "draft": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Gmail draft id."
+                  },
+                  "messageId": {
+                    "description": "Underlying message id.",
+                    "type": "string"
+                  },
+                  "threadId": {
+                    "description": "Thread id if attached to a thread.",
+                    "type": "string"
+                  },
+                  "snippet": {
+                    "description": "Short preview snippet.",
+                    "type": "string"
+                  },
+                  "labelIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "description": "Actionable follow-ups based on the current result.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "hints": {
+                    "description": "Helpful tips to refine queries or recover from errors.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "relatedTools": {
+                    "description": "Tool names that commonly follow this call.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["draft"],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          }
+        },
+        {
+          "name": "update_draft",
+          "description": "Replace a draft message by draftId. Accepts raw or structured fields and returns updated draft metadata.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "from": {
+                "description": "From address (optional).",
+                "type": "string",
+                "minLength": 1
+              },
+              "to": {
+                "description": "Primary recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "cc": {
+                "description": "Cc recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "bcc": {
+                "description": "Bcc recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "replyTo": {
+                "description": "Reply-To address(es).",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "subject": {
+                "description": "Email subject line.",
+                "type": "string"
+              },
+              "text": {
+                "description": "Plain text body.",
+                "type": "string"
+              },
+              "html": {
+                "description": "HTML body.",
+                "type": "string"
+              },
+              "inReplyTo": {
+                "description": "Message-ID of the email being replied to.",
+                "type": "string"
+              },
+              "references": {
+                "description": "List of Message-IDs for thread context.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "threadId": {
+                "description": "Gmail thread ID to attach the message to.",
+                "type": "string"
+              },
+              "raw": {
+                "description": "Raw RFC 2822 message encoded as base64url.",
+                "type": "string"
+              },
+              "draftId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Draft ID to update."
+              }
+            },
+            "required": ["draftId"],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "draft": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Gmail draft id."
+                  },
+                  "messageId": {
+                    "description": "Underlying message id.",
+                    "type": "string"
+                  },
+                  "threadId": {
+                    "description": "Thread id if attached to a thread.",
+                    "type": "string"
+                  },
+                  "snippet": {
+                    "description": "Short preview snippet.",
+                    "type": "string"
+                  },
+                  "labelIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "description": "Actionable follow-ups based on the current result.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "hints": {
+                    "description": "Helpful tips to refine queries or recover from errors.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "relatedTools": {
+                    "description": "Tool names that commonly follow this call.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["draft"],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          }
+        },
+        {
+          "name": "send_draft",
+          "description": "Send a draft by draftId. Optionally replace contents before sending. Returns sent message metadata.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "from": {
+                "description": "From address (optional).",
+                "type": "string",
+                "minLength": 1
+              },
+              "to": {
+                "description": "Primary recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "cc": {
+                "description": "Cc recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "bcc": {
+                "description": "Bcc recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "replyTo": {
+                "description": "Reply-To address(es).",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "subject": {
+                "description": "Email subject line.",
+                "type": "string"
+              },
+              "text": {
+                "description": "Plain text body.",
+                "type": "string"
+              },
+              "html": {
+                "description": "HTML body.",
+                "type": "string"
+              },
+              "inReplyTo": {
+                "description": "Message-ID of the email being replied to.",
+                "type": "string"
+              },
+              "references": {
+                "description": "List of Message-IDs for thread context.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "threadId": {
+                "description": "Gmail thread ID to attach the message to.",
+                "type": "string"
+              },
+              "raw": {
+                "description": "Raw RFC 2822 message encoded as base64url.",
+                "type": "string"
+              },
+              "draftId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Draft ID to send."
+              }
+            },
+            "required": ["draftId"],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Gmail message id."
+                  },
+                  "threadId": {
+                    "description": "Gmail thread id.",
+                    "type": "string"
+                  },
+                  "historyId": {
+                    "type": "string"
+                  },
+                  "labelIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "snippet": {
+                    "description": "Short preview snippet.",
+                    "type": "string"
+                  },
+                  "internalDate": {
+                    "type": "string"
+                  },
+                  "sizeEstimate": {
+                    "type": "number"
+                  },
+                  "webUrl": {
+                    "description": "Gmail web link for this message/thread.",
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "headers": {
+                    "type": "object",
+                    "properties": {
+                      "subject": {
+                        "description": "Email subject line.",
+                        "type": "string"
+                      },
+                      "from": {
+                        "description": "From header.",
+                        "type": "string"
+                      },
+                      "to": {
+                        "description": "To header.",
+                        "type": "string"
+                      },
+                      "cc": {
+                        "description": "Cc header.",
+                        "type": "string"
+                      },
+                      "bcc": {
+                        "description": "Bcc header.",
+                        "type": "string"
+                      },
+                      "replyTo": {
+                        "description": "Reply-To header.",
+                        "type": "string"
+                      },
+                      "date": {
+                        "description": "Date header.",
+                        "type": "string"
+                      },
+                      "messageId": {
+                        "description": "Message-Id header value.",
+                        "type": "string"
+                      },
+                      "inReplyTo": {
+                        "description": "In-Reply-To header value.",
+                        "type": "string"
+                      },
+                      "references": {
+                        "description": "References header value.",
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "rawHeaders": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["name", "value"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "body": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "description": "Plain text body if requested.",
+                        "type": "string"
+                      },
+                      "html": {
+                        "description": "HTML body if requested.",
+                        "type": "string"
+                      },
+                      "raw": {
+                        "description": "Raw RFC 2822 message if requested.",
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "description": "Actionable follow-ups based on the current result.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "hints": {
+                    "description": "Helpful tips to refine queries or recover from errors.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "relatedTools": {
+                    "description": "Tool names that commonly follow this call.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["sent"],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": true
+          }
+        }
+      ]
+    },
+    "resources/list": {
+      "resources": []
+    },
+    "resources/templates/list": {
+      "resourceTemplates": []
+    },
+    "prompts/list": {
+      "prompts": []
+    }
+  },
+  "legacy": {
+    "serverInfo": {
+      "name": "gmail-mcp",
+      "title": "Gmail",
+      "version": "1.0.0",
+      "description": "Search, read, draft, send, and organize Gmail messages."
+    },
+    "capabilities": {
+      "logging": {},
+      "tools": {
+        "listChanged": false
+      }
+    },
+    "instructions": null,
+    "tools/list": {
+      "tools": [
+        {
+          "name": "get_profile",
+          "description": "Get the connected Gmail account email. Returns only the email address for identity confirmation.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "email": {
+                "type": "string",
+                "format": "email",
+                "pattern": "^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+                "description": "The connected Gmail account email."
+              }
+            },
+            "required": ["email"],
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true
+          }
+        },
+        {
+          "name": "inbox_overview",
+          "description": "Get inbox stats + highlights for a time range (default: 7 days). Returns counts (unread, inbox, sent, starred, important) plus previews of recent unread and starred threads.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "days": {
+                "description": "Number of days to look back. Default: 7.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 365
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "account": {
+                "type": "string",
+                "format": "email",
+                "pattern": "^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+                "description": "Connected Gmail account."
+              },
+              "period": {
+                "type": "string",
+                "description": "Time period covered (e.g., \"last 7 days\")."
+              },
+              "counts": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "number",
+                    "description": "All threads in the period."
+                  },
+                  "unread": {
+                    "type": "number",
+                    "description": "Unread threads in the period."
+                  },
+                  "inbox": {
+                    "type": "number",
+                    "description": "Inbox threads in the period."
+                  },
+                  "sent": {
+                    "type": "number",
+                    "description": "Sent threads in the period."
+                  },
+                  "starred": {
+                    "type": "number",
+                    "description": "Starred threads in the period."
+                  },
+                  "important": {
+                    "description": "Important threads in the period.",
+                    "type": "number"
+                  }
+                },
+                "required": ["total", "unread", "inbox", "sent", "starred"],
+                "additionalProperties": false
+              },
+              "highlights": {
+                "type": "object",
+                "properties": {
+                  "recentUnread": {
+                    "description": "Most recent unread threads.",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "threadId": {
+                          "type": "string",
+                          "description": "Thread ID for replies/actions."
+                        },
+                        "subject": {
+                          "type": "string"
+                        },
+                        "from": {
+                          "description": "Sender display name.",
+                          "type": "string"
+                        },
+                        "email": {
+                          "description": "Sender email address for replies.",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["threadId"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "starred": {
+                    "description": "Starred threads in period.",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "threadId": {
+                          "type": "string",
+                          "description": "Thread ID for replies/actions."
+                        },
+                        "subject": {
+                          "type": "string"
+                        },
+                        "from": {
+                          "description": "Sender display name.",
+                          "type": "string"
+                        },
+                        "email": {
+                          "description": "Sender email address for replies.",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["threadId"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["account", "period", "counts"],
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true
+          }
+        },
+        {
+          "name": "list_labels",
+          "description": "List Gmail labels with ids, names, types, and counts. Use label ids with search_threads and other filters.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Label id used in search filters."
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "Human-readable label name."
+                    },
+                    "type": {
+                      "description": "Label type (system or user).",
+                      "type": "string"
+                    },
+                    "messageListVisibility": {
+                      "type": "string"
+                    },
+                    "labelListVisibility": {
+                      "type": "string"
+                    },
+                    "messagesTotal": {
+                      "description": "Total messages with this label.",
+                      "type": "number"
+                    },
+                    "messagesUnread": {
+                      "description": "Unread messages with this label.",
+                      "type": "number"
+                    },
+                    "threadsTotal": {
+                      "description": "Total threads with this label.",
+                      "type": "number"
+                    },
+                    "threadsUnread": {
+                      "description": "Unread threads with this label.",
+                      "type": "number"
+                    },
+                    "color": {
+                      "type": "object",
+                      "properties": {
+                        "textColor": {
+                          "type": "string"
+                        },
+                        "backgroundColor": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["id", "name"],
+                  "additionalProperties": false
+                }
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "description": "Actionable follow-ups based on the current result.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "hints": {
+                    "description": "Helpful tips to refine queries or recover from errors.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "relatedTools": {
+                    "description": "Tool names that commonly follow this call.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["items"],
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false
+          }
+        },
+        {
+          "name": "modify_thread",
+          "description": "Batch add/remove labels on threads (up to 100). Actions: archive, star, markRead, trash, or raw label IDs.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "threadIds": {
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Thread IDs to modify (batch supported, max 100)."
+              },
+              "addLabelIds": {
+                "description": "Label IDs to add.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "removeLabelIds": {
+                "description": "Label IDs to remove.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "actions": {
+                "description": "Convenience actions for common labels.",
+                "type": "object",
+                "properties": {
+                  "archive": {
+                    "description": "Remove INBOX label (archive).",
+                    "type": "boolean"
+                  },
+                  "unarchive": {
+                    "description": "Add INBOX label (move to inbox).",
+                    "type": "boolean"
+                  },
+                  "markRead": {
+                    "description": "Remove UNREAD label.",
+                    "type": "boolean"
+                  },
+                  "markUnread": {
+                    "description": "Add UNREAD label.",
+                    "type": "boolean"
+                  },
+                  "star": {
+                    "description": "Add STARRED label.",
+                    "type": "boolean"
+                  },
+                  "unstar": {
+                    "description": "Remove STARRED label.",
+                    "type": "boolean"
+                  },
+                  "trash": {
+                    "description": "Add TRASH label.",
+                    "type": "boolean"
+                  },
+                  "untrash": {
+                    "description": "Remove TRASH label.",
+                    "type": "boolean"
+                  },
+                  "spam": {
+                    "description": "Add SPAM label.",
+                    "type": "boolean"
+                  },
+                  "unspam": {
+                    "description": "Remove SPAM label.",
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["threadIds"],
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "threadId": {
+                      "type": "string",
+                      "description": "Gmail thread id."
+                    },
+                    "success": {
+                      "type": "boolean",
+                      "description": "Whether the modification succeeded."
+                    },
+                    "error": {
+                      "description": "Error message if failed.",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["threadId", "success"],
+                  "additionalProperties": false
+                },
+                "description": "Results for each thread."
+              },
+              "summary": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "number",
+                    "description": "Total threads processed."
+                  },
+                  "succeeded": {
+                    "type": "number",
+                    "description": "Threads successfully modified."
+                  },
+                  "failed": {
+                    "type": "number",
+                    "description": "Threads that failed."
+                  }
+                },
+                "required": ["total", "succeeded", "failed"],
+                "additionalProperties": false
+              },
+              "applied": {
+                "type": "object",
+                "properties": {
+                  "addLabelIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "removeLabelIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "description": "Actionable follow-ups based on the current result.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "hints": {
+                    "description": "Helpful tips to refine queries or recover from errors.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "relatedTools": {
+                    "description": "Tool names that commonly follow this call.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["results", "summary", "applied"],
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": true
+          }
+        },
+        {
+          "name": "search_threads",
+          "description": "Search threads by Gmail query and/or labelIds. Results ordered by newest MESSAGE (not thread creation). For latest email: use limit=1 with no query. Returns subject, sender, Date header, internalDate, labelIds + label names, message count, unread status, and web links. Use get_thread to read full message bodies.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "description": "Gmail search query. Omit for newest threads (no filtering). Examples: \"from:alice\", \"is:unread\", \"newer_than:7d\".",
+                "type": "string"
+              },
+              "labelIds": {
+                "description": "Filter threads by label IDs (from list_labels).",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "includeSpamTrash": {
+                "description": "Include SPAM and TRASH in results. Default: false.",
+                "type": "boolean"
+              },
+              "limit": {
+                "description": "Max results (1-50). Default: 25. Use limit=1 with no query for single latest email.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              },
+              "cursor": {
+                "description": "Pagination cursor from previous response (nextPageToken).",
+                "type": "string"
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "description": "Gmail search query string.",
+                    "type": "string"
+                  },
+                  "labelIds": {
+                    "description": "Label ids used as filters.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "includeSpamTrash": {
+                    "description": "Whether spam/trash are included.",
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "description": "Max results per page.",
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Gmail thread id (use as threadId for replies)."
+                    },
+                    "subject": {
+                      "description": "Email subject line.",
+                      "type": "string"
+                    },
+                    "from": {
+                      "description": "Sender display name.",
+                      "type": "string"
+                    },
+                    "email": {
+                      "description": "Sender email address (use for replies).",
+                      "type": "string"
+                    },
+                    "date": {
+                      "description": "Date of the most recent message.",
+                      "type": "string"
+                    },
+                    "internalDate": {
+                      "description": "Gmail internal date (ms since epoch) of the most recent message.",
+                      "type": "string"
+                    },
+                    "snippet": {
+                      "description": "Short preview snippet.",
+                      "type": "string"
+                    },
+                    "messageCount": {
+                      "description": "Number of messages in thread.",
+                      "type": "number"
+                    },
+                    "isUnread": {
+                      "description": "Whether the thread has unread messages.",
+                      "type": "boolean"
+                    },
+                    "labelIds": {
+                      "description": "Union of label ids across messages in the thread.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "labelNames": {
+                      "description": "Resolved label names for labelIds.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "webUrl": {
+                      "description": "Gmail web link for this thread.",
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
+                  "required": ["id"],
+                  "additionalProperties": false
+                }
+              },
+              "pagination": {
+                "type": "object",
+                "properties": {
+                  "hasMore": {
+                    "type": "boolean",
+                    "description": "True when another page is available."
+                  },
+                  "nextCursor": {
+                    "description": "Pass to cursor for the next page.",
+                    "type": "string"
+                  },
+                  "itemsReturned": {
+                    "type": "number",
+                    "description": "Number of items returned in this page."
+                  },
+                  "limit": {
+                    "type": "number",
+                    "description": "Max items requested per page."
+                  }
+                },
+                "required": ["hasMore", "itemsReturned", "limit"],
+                "additionalProperties": false
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "description": "Actionable follow-ups based on the current result.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "hints": {
+                    "description": "Helpful tips to refine queries or recover from errors.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "relatedTools": {
+                    "description": "Tool names that commonly follow this call.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["items"],
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true
+          }
+        },
+        {
+          "name": "get_thread",
+          "description": "Fetch a thread by id with ordered messages and a thread web link. Use format to control bodies, and message ids for get_message.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "threadId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Thread ID to fetch."
+              },
+              "format": {
+                "type": "string",
+                "enum": ["minimal", "metadata", "full", "raw"],
+                "description": "Message format: minimal (ids + snippet), metadata (headers only), full (headers + body), raw (RFC 2822 base64url)."
+              },
+              "metadataHeaders": {
+                "description": "Specific headers to return (metadata format only).",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "maxBodyChars": {
+                "description": "Max characters to return for message bodies. Default: 20000.",
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 200000
+              }
+            },
+            "required": ["threadId"],
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "thread": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Gmail thread id."
+                  },
+                  "historyId": {
+                    "type": "string"
+                  },
+                  "messageCount": {
+                    "type": "number",
+                    "description": "Number of messages in this thread."
+                  },
+                  "labelIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "webUrl": {
+                    "description": "Gmail web link for this thread.",
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "messages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "Gmail message id."
+                        },
+                        "threadId": {
+                          "description": "Gmail thread id.",
+                          "type": "string"
+                        },
+                        "historyId": {
+                          "type": "string"
+                        },
+                        "labelIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "snippet": {
+                          "description": "Short preview snippet.",
+                          "type": "string"
+                        },
+                        "internalDate": {
+                          "type": "string"
+                        },
+                        "sizeEstimate": {
+                          "type": "number"
+                        },
+                        "webUrl": {
+                          "description": "Gmail web link for this message/thread.",
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "headers": {
+                          "type": "object",
+                          "properties": {
+                            "subject": {
+                              "description": "Email subject line.",
+                              "type": "string"
+                            },
+                            "from": {
+                              "description": "From header.",
+                              "type": "string"
+                            },
+                            "to": {
+                              "description": "To header.",
+                              "type": "string"
+                            },
+                            "cc": {
+                              "description": "Cc header.",
+                              "type": "string"
+                            },
+                            "bcc": {
+                              "description": "Bcc header.",
+                              "type": "string"
+                            },
+                            "replyTo": {
+                              "description": "Reply-To header.",
+                              "type": "string"
+                            },
+                            "date": {
+                              "description": "Date header.",
+                              "type": "string"
+                            },
+                            "messageId": {
+                              "description": "Message-Id header value.",
+                              "type": "string"
+                            },
+                            "inReplyTo": {
+                              "description": "In-Reply-To header value.",
+                              "type": "string"
+                            },
+                            "references": {
+                              "description": "References header value.",
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "rawHeaders": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["name", "value"],
+                            "additionalProperties": false
+                          }
+                        },
+                        "body": {
+                          "type": "object",
+                          "properties": {
+                            "text": {
+                              "description": "Plain text body if requested.",
+                              "type": "string"
+                            },
+                            "html": {
+                              "description": "HTML body if requested.",
+                              "type": "string"
+                            },
+                            "raw": {
+                              "description": "Raw RFC 2822 message if requested.",
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": ["id"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["id", "messageCount", "messages"],
+                "additionalProperties": false
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "description": "Actionable follow-ups based on the current result.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "hints": {
+                    "description": "Helpful tips to refine queries or recover from errors.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "relatedTools": {
+                    "description": "Tool names that commonly follow this call.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["thread"],
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true
+          }
+        },
+        {
+          "name": "get_message",
+          "description": "Fetch a single message by id. Use format to control headers/body and return a web link when available.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "messageId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Message ID to fetch."
+              },
+              "format": {
+                "type": "string",
+                "enum": ["minimal", "metadata", "full", "raw"],
+                "description": "Message format: minimal (ids + snippet), metadata (headers only), full (headers + body), raw (RFC 2822 base64url)."
+              },
+              "metadataHeaders": {
+                "description": "Specific headers to return (metadata format only).",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "maxBodyChars": {
+                "description": "Max characters to return for the message body. Default: 20000.",
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 200000
+              }
+            },
+            "required": ["messageId"],
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Gmail message id."
+                  },
+                  "threadId": {
+                    "description": "Gmail thread id.",
+                    "type": "string"
+                  },
+                  "historyId": {
+                    "type": "string"
+                  },
+                  "labelIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "snippet": {
+                    "description": "Short preview snippet.",
+                    "type": "string"
+                  },
+                  "internalDate": {
+                    "type": "string"
+                  },
+                  "sizeEstimate": {
+                    "type": "number"
+                  },
+                  "webUrl": {
+                    "description": "Gmail web link for this message/thread.",
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "headers": {
+                    "type": "object",
+                    "properties": {
+                      "subject": {
+                        "description": "Email subject line.",
+                        "type": "string"
+                      },
+                      "from": {
+                        "description": "From header.",
+                        "type": "string"
+                      },
+                      "to": {
+                        "description": "To header.",
+                        "type": "string"
+                      },
+                      "cc": {
+                        "description": "Cc header.",
+                        "type": "string"
+                      },
+                      "bcc": {
+                        "description": "Bcc header.",
+                        "type": "string"
+                      },
+                      "replyTo": {
+                        "description": "Reply-To header.",
+                        "type": "string"
+                      },
+                      "date": {
+                        "description": "Date header.",
+                        "type": "string"
+                      },
+                      "messageId": {
+                        "description": "Message-Id header value.",
+                        "type": "string"
+                      },
+                      "inReplyTo": {
+                        "description": "In-Reply-To header value.",
+                        "type": "string"
+                      },
+                      "references": {
+                        "description": "References header value.",
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "rawHeaders": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["name", "value"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "body": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "description": "Plain text body if requested.",
+                        "type": "string"
+                      },
+                      "html": {
+                        "description": "HTML body if requested.",
+                        "type": "string"
+                      },
+                      "raw": {
+                        "description": "Raw RFC 2822 message if requested.",
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "description": "Actionable follow-ups based on the current result.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "hints": {
+                    "description": "Helpful tips to refine queries or recover from errors.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "relatedTools": {
+                    "description": "Tool names that commonly follow this call.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["message"],
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true
+          }
+        },
+        {
+          "name": "create_draft",
+          "description": "Create a draft. For replies: ALWAYS include threadId (from search_threads) to keep draft in conversation. Use email addresses from search results, not guesses. Requires at least one recipient (to/cc/bcc).",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "description": "From address (optional).",
+                "type": "string",
+                "minLength": 1
+              },
+              "to": {
+                "description": "Primary recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "cc": {
+                "description": "Cc recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "bcc": {
+                "description": "Bcc recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "replyTo": {
+                "description": "Reply-To address(es).",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "subject": {
+                "description": "Email subject line.",
+                "type": "string"
+              },
+              "text": {
+                "description": "Plain text body.",
+                "type": "string"
+              },
+              "html": {
+                "description": "HTML body.",
+                "type": "string"
+              },
+              "inReplyTo": {
+                "description": "Message-ID of the email being replied to.",
+                "type": "string"
+              },
+              "references": {
+                "description": "List of Message-IDs for thread context.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "threadId": {
+                "description": "Gmail thread ID to attach the message to.",
+                "type": "string"
+              },
+              "raw": {
+                "description": "Raw RFC 2822 message encoded as base64url.",
+                "type": "string"
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "draft": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Gmail draft id."
+                  },
+                  "messageId": {
+                    "description": "Underlying message id.",
+                    "type": "string"
+                  },
+                  "threadId": {
+                    "description": "Thread id if attached to a thread.",
+                    "type": "string"
+                  },
+                  "snippet": {
+                    "description": "Short preview snippet.",
+                    "type": "string"
+                  },
+                  "labelIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "description": "Actionable follow-ups based on the current result.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "hints": {
+                    "description": "Helpful tips to refine queries or recover from errors.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "relatedTools": {
+                    "description": "Tool names that commonly follow this call.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["draft"],
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          }
+        },
+        {
+          "name": "update_draft",
+          "description": "Replace a draft message by draftId. Accepts raw or structured fields and returns updated draft metadata.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "description": "From address (optional).",
+                "type": "string",
+                "minLength": 1
+              },
+              "to": {
+                "description": "Primary recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "cc": {
+                "description": "Cc recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "bcc": {
+                "description": "Bcc recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "replyTo": {
+                "description": "Reply-To address(es).",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "subject": {
+                "description": "Email subject line.",
+                "type": "string"
+              },
+              "text": {
+                "description": "Plain text body.",
+                "type": "string"
+              },
+              "html": {
+                "description": "HTML body.",
+                "type": "string"
+              },
+              "inReplyTo": {
+                "description": "Message-ID of the email being replied to.",
+                "type": "string"
+              },
+              "references": {
+                "description": "List of Message-IDs for thread context.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "threadId": {
+                "description": "Gmail thread ID to attach the message to.",
+                "type": "string"
+              },
+              "raw": {
+                "description": "Raw RFC 2822 message encoded as base64url.",
+                "type": "string"
+              },
+              "draftId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Draft ID to update."
+              }
+            },
+            "required": ["draftId"],
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "draft": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Gmail draft id."
+                  },
+                  "messageId": {
+                    "description": "Underlying message id.",
+                    "type": "string"
+                  },
+                  "threadId": {
+                    "description": "Thread id if attached to a thread.",
+                    "type": "string"
+                  },
+                  "snippet": {
+                    "description": "Short preview snippet.",
+                    "type": "string"
+                  },
+                  "labelIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "description": "Actionable follow-ups based on the current result.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "hints": {
+                    "description": "Helpful tips to refine queries or recover from errors.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "relatedTools": {
+                    "description": "Tool names that commonly follow this call.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["draft"],
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          }
+        },
+        {
+          "name": "send_draft",
+          "description": "Send a draft by draftId. Optionally replace contents before sending. Returns sent message metadata.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "description": "From address (optional).",
+                "type": "string",
+                "minLength": 1
+              },
+              "to": {
+                "description": "Primary recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "cc": {
+                "description": "Cc recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "bcc": {
+                "description": "Bcc recipients.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "replyTo": {
+                "description": "Reply-To address(es).",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Email address. Example: \"alice@example.com\"."
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Email address. Example: \"alice@example.com\"."
+                    }
+                  }
+                ]
+              },
+              "subject": {
+                "description": "Email subject line.",
+                "type": "string"
+              },
+              "text": {
+                "description": "Plain text body.",
+                "type": "string"
+              },
+              "html": {
+                "description": "HTML body.",
+                "type": "string"
+              },
+              "inReplyTo": {
+                "description": "Message-ID of the email being replied to.",
+                "type": "string"
+              },
+              "references": {
+                "description": "List of Message-IDs for thread context.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "threadId": {
+                "description": "Gmail thread ID to attach the message to.",
+                "type": "string"
+              },
+              "raw": {
+                "description": "Raw RFC 2822 message encoded as base64url.",
+                "type": "string"
+              },
+              "draftId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Draft ID to send."
+              }
+            },
+            "required": ["draftId"],
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Gmail message id."
+                  },
+                  "threadId": {
+                    "description": "Gmail thread id.",
+                    "type": "string"
+                  },
+                  "historyId": {
+                    "type": "string"
+                  },
+                  "labelIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "snippet": {
+                    "description": "Short preview snippet.",
+                    "type": "string"
+                  },
+                  "internalDate": {
+                    "type": "string"
+                  },
+                  "sizeEstimate": {
+                    "type": "number"
+                  },
+                  "webUrl": {
+                    "description": "Gmail web link for this message/thread.",
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "headers": {
+                    "type": "object",
+                    "properties": {
+                      "subject": {
+                        "description": "Email subject line.",
+                        "type": "string"
+                      },
+                      "from": {
+                        "description": "From header.",
+                        "type": "string"
+                      },
+                      "to": {
+                        "description": "To header.",
+                        "type": "string"
+                      },
+                      "cc": {
+                        "description": "Cc header.",
+                        "type": "string"
+                      },
+                      "bcc": {
+                        "description": "Bcc header.",
+                        "type": "string"
+                      },
+                      "replyTo": {
+                        "description": "Reply-To header.",
+                        "type": "string"
+                      },
+                      "date": {
+                        "description": "Date header.",
+                        "type": "string"
+                      },
+                      "messageId": {
+                        "description": "Message-Id header value.",
+                        "type": "string"
+                      },
+                      "inReplyTo": {
+                        "description": "In-Reply-To header value.",
+                        "type": "string"
+                      },
+                      "references": {
+                        "description": "References header value.",
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "rawHeaders": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["name", "value"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "body": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "description": "Plain text body if requested.",
+                        "type": "string"
+                      },
+                      "html": {
+                        "description": "HTML body if requested.",
+                        "type": "string"
+                      },
+                      "raw": {
+                        "description": "Raw RFC 2822 message if requested.",
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "nextSteps": {
+                    "description": "Actionable follow-ups based on the current result.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "hints": {
+                    "description": "Helpful tips to refine queries or recover from errors.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "relatedTools": {
+                    "description": "Tool names that commonly follow this call.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["sent"],
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": true
+          }
+        }
+      ]
+    },
+    "resources/list": {
+      "resources": []
+    },
+    "resources/templates/list": {
+      "resourceTemplates": []
+    },
+    "prompts/list": {
+      "prompts": []
+    }
+  }
+}
